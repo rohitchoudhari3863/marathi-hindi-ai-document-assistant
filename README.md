@@ -12,6 +12,7 @@ Most student PDF-chatbot projects are English-only and do not show evidence for 
 
 - Upload and index multiple PDF documents
 - Extract text page by page with PyPDF
+- OCR fallback for scanned/image-only pages using PyMuPDF rendering + Gemini vision transcription (English/Hindi/Marathi)
 - Split documents into overlapping chunks
 - Create Gemini embeddings for semantic search
 - Retrieve the most relevant document sections using cosine similarity
@@ -75,13 +76,12 @@ GEMINI_API_KEY = "your_gemini_api_key_here"
 
 ## Limitations
 
-- Scanned/image-only PDFs need OCR before text extraction.
+- Scanned PDFs are OCR-processed page by page, so large scanned files take longer to index.
 - The vector index is stored in session memory, so documents must be re-indexed after restarting the app.
 - This public demo should not be used for passwords, Aadhaar, bank documents, or other highly sensitive files.
 
 ## Future Improvements
 
-- OCR for scanned Marathi/Hindi documents
 - Persistent vector database such as ChromaDB, FAISS, or pgvector
 - FastAPI backend with separate frontend
 - User accounts and saved document collections

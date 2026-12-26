@@ -7,7 +7,13 @@ import numpy as np
 import streamlit as st
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types
 from pypdf import PdfReader
+
+try:
+    import fitz  # PyMuPDF, for rendering scanned pages for OCR
+except Exception:
+    fitz = None
 
 load_dotenv(override=True)
 
@@ -59,12 +65,47 @@ def split_text(text: str, size: int = CHUNK_SIZE, overlap: int = CHUNK_OVERLAP) 
     return chunks
 
 
-def extract_chunks(uploaded_files) -> list[tuple[str, int, str]]:
+def ocr_page(client: genai.Client, pdf_bytes: bytes, page_index: int) -> str:
+    """OCR one scanned page by rendering it and asking Gemini vision to transcribe."""
+    if fitz is None:
+        return ""
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    page = doc.load_page(page_index)
+    pixmap = page.get_pixmap(dpi=200)
+    image_bytes = pixmap.tobytes("png")
+    prompt = (
+        "Transcribe all readable text from this document page exactly, "
+        "preserving English, Hindi and Marathi (Devanagari) text, headings, "
+        "lists and tables as plain text. Do not summarize or add anything."
+    )
+    last_error = None
+    for model in GENERATION_MODELS:
+        try:
+            response = client.models.generate_content(
+                model=model,
+                contents=[types.Part.from_bytes(data=image_bytes, mime_type="image/png"), prompt],
+            )
+            return clean_text(response.text or "")
+        except Exception as exc:
+            last_error = exc
+    raise last_error
+
+
+def extract_chunks(client: genai.Client, uploaded_files) -> list[tuple[str, int, str]]:
     extracted: list[tuple[str, int, str]] = []
     for uploaded in uploaded_files:
-        reader = PdfReader(io.BytesIO(uploaded.getvalue()))
+        pdf_bytes = uploaded.getvalue()
+        reader = PdfReader(io.BytesIO(pdf_bytes))
         for page_number, page in enumerate(reader.pages, start=1):
             page_text = clean_text(page.extract_text() or "")
+            if len(page_text) < 40:
+                # Scanned / image-only page: fall back to Gemini OCR.
+                try:
+                    ocr_text = ocr_page(client, pdf_bytes, page_number - 1)
+                    if len(ocr_text) > len(page_text):
+                        page_text = ocr_text
+                except Exception:
+                    pass
             for chunk in split_text(page_text):
                 extracted.append((uploaded.name, page_number, chunk))
     return extracted
@@ -152,7 +193,7 @@ with st.sidebar:
     st.write("3. Ask a question in your language")
     st.write("4. Check the cited source pages")
     st.divider()
-    st.write("**Tech:** Python, Streamlit, PyPDF, Gemini embeddings, vector search, Gemini LLM")
+    st.write("**Tech:** Python, Streamlit, PyPDF, PyMuPDF + Gemini OCR, Gemini embeddings, vector search, Gemini LLM")
     st.warning("Do not upload passwords, Aadhaar, bank documents, or other highly sensitive files to a public demo.")
 
 uploaded_files = st.file_uploader(
@@ -164,11 +205,11 @@ uploaded_files = st.file_uploader(
 
 if uploaded_files and st.button("Build document index", type="primary"):
     try:
-        with st.spinner("Reading PDFs and creating embeddings..."):
+        with st.spinner("Reading PDFs (OCR for scanned pages) and creating embeddings..."):
             client = get_client()
-            raw_chunks = extract_chunks(uploaded_files)
+            raw_chunks = extract_chunks(client, uploaded_files)
             if not raw_chunks:
-                st.error("No readable text was found. Scanned/image-only PDFs need OCR, which is a planned future feature.")
+                st.error("No readable text was found, even after OCR. Try a clearer PDF scan.")
             else:
                 st.session_state["chunks"] = build_index(client, raw_chunks)
                 st.session_state["documents"] = [file.name for file in uploaded_files]
