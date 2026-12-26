@@ -2,6 +2,8 @@
 
 A retrieval-augmented generation (RAG) web application that lets users upload PDF documents and ask questions in **English, Hindi, or Marathi**. Answers are generated only from retrieved document excerpts and include source citations with document name and page number.
 
+**Live demo:** https://marathi-hindi-ai-document-assistant-r.streamlit.app
+
 ## Why this project?
 
 Most student PDF-chatbot projects are English-only and do not show evidence for their answers. This project focuses on Indian-language accessibility and trustworthy, source-grounded answers for documents such as college notices, circulars, policies, manuals, syllabus documents, and reports.
